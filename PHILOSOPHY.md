@@ -8,7 +8,7 @@
 > - **Protect the intent.** Changes refine or extend deliberately; they never quietly remove, weaken or reinterpret goals, non-goals, principles or the scope gate. **Every change here also needs an ADR.**
 > - **Record it.** Each approved change gets a row in *Amendments* below. Do not edit or remove this header.
 >
-> Status: Accepted · Last changed: 2026-12-31 via ADR-0001
+> Status: Accepted · Last changed: 2026-12-31 via ADR-0007
 
 ## In one sentence
 A small MCP server that gives every MCP-capable coding harness shared, workspace-scoped markdown memory in the same on-disk format as the opencode-memory plugin, with an optional caller-supplied harness nickname for provenance.
@@ -44,7 +44,6 @@ Wanted eventually, explicitly not now. Promoted only via ADR when the trigger fi
 | HTTP / Streamable HTTP transport or remote shared server | memory needs to be shared across machines |
 | Auto-consolidation via MCP sampling | sampling is broadly supported by the used clients and the user asks for it |
 | Embeddings / hybrid search | a workspace exceeds ~200 memories or search misses are reported |
-| Explicit workspace override argument on tools | MCP roots / cwd resolution proves insufficient in a real harness |
 
 ## Principles
 Ranked. When two conflict, the higher one wins.
@@ -76,3 +75,4 @@ Every new user-facing capability must answer all of these with "yes" (or get an 
 | Date | Change | Approved by | ADR |
 |---|---|---|---|
 | 2026-12-31 | Initial version accepted | Saumitra Topinkatti | 0001 |
+| 2026-12-31 | Promoted explicit workspace override (Maybe-later) and defaulted workspace to home via ADR-0007 | Saumitra Topinkatti | 0007 |

@@ -5,6 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { resolveWorkspace } from "../src/lib/scope.ts";
 import { cleanup, tempDir } from "./helpers.ts";
 
 function textOf(result: Awaited<ReturnType<Client["callTool"]>>): string {
@@ -20,6 +21,7 @@ test(
 	async () => {
 		const root = tempDir("mcp-memory");
 		const work = tempDir("mcp-work");
+		const other = tempDir("mcp-other");
 		const here = path.dirname(fileURLToPath(import.meta.url));
 		const serverPath = path.resolve(here, "../src/index.js");
 		const env: Record<string, string> = {};
@@ -128,10 +130,7 @@ test(
 			}[];
 			assert.equal(hits[0]?.name, "deploy-notes.md");
 			assert.deepEqual(hits[0]?.harnesses, ["Codex", "Claude Code"]);
-			assert.equal(
-				hits[0]?.workspacePath,
-				fs.realpathSync(work).replace(/\\/g, "/"),
-			);
+			assert.equal(hits[0]?.workspacePath, resolveWorkspace().canonical);
 
 			const rename = await client.callTool({
 				name: "memory_rename",
@@ -160,6 +159,55 @@ test(
 			assert.equal(missing.isError, true);
 			assert.match(textOf(missing), /^memory: not found: nope\.md/);
 
+			const otherWrite = await client.callTool({
+				name: "memory_write",
+				arguments: {
+					name: "watt-notes",
+					content: "- scoped via workspace argument",
+					description: "Watt notes",
+					harness: "Watt",
+					workspace: other,
+				},
+			});
+			assert.notEqual(otherWrite.isError, true);
+			const otherList = await client.callTool({
+				name: "memory_list",
+				arguments: { workspace: other },
+			});
+			const otherListed = JSON.parse(textOf(otherList)) as {
+				name: string;
+				harnesses: string[];
+			}[];
+			assert.equal(otherListed.length, 1);
+			assert.equal(otherListed[0]?.name, "watt-notes.md");
+			assert.deepEqual(otherListed[0]?.harnesses, ["Watt"]);
+
+			const homeList = await client.callTool({
+				name: "memory_list",
+				arguments: {},
+			});
+			const homeListed = JSON.parse(textOf(homeList)) as { name: string }[];
+			assert.ok(!homeListed.some((m) => m.name === "watt-notes.md"));
+
+			const otherSearch = await client.callTool({
+				name: "memory_search",
+				arguments: { query: "workspace argument", workspace: other },
+			});
+			const otherHits = JSON.parse(textOf(otherSearch)) as {
+				workspacePath: string;
+			}[];
+			assert.equal(
+				otherHits[0]?.workspacePath,
+				fs.realpathSync(other).replace(/\\/g, "/"),
+			);
+
+			const badWs = await client.callTool({
+				name: "memory_list",
+				arguments: { workspace: "relative/path" },
+			});
+			assert.equal(badWs.isError, true);
+			assert.match(textOf(badWs), /must be an absolute path/);
+
 			const del = await client.callTool({
 				name: "memory_delete",
 				arguments: { name: "deployment-notes.md" },
@@ -168,7 +216,7 @@ test(
 			assert.equal(textOf(del), "deployment-notes.md");
 		} finally {
 			await client.close();
-			cleanup(root, work);
+			cleanup(root, work, other);
 		}
 	},
 );

@@ -34,9 +34,18 @@ const HARNESS_ARG = z
 		'Optional harness nickname for provenance (e.g. "Codex", "Claude Code", "opencode"); recorded on writes',
 	);
 
+const WORKSPACE_ARG = z
+	.string()
+	.optional()
+	.describe(
+		"Optional absolute folder path to use as the workspace (or ~); overrides client roots and the default home directory",
+	);
+
 async function resolveToolWorkspace(
 	server: McpServer,
+	workspace?: string,
 ): Promise<ResolvedWorkspace> {
+	if (workspace !== undefined) return resolveWorkspace({ workspace });
 	const roots: string[] = [];
 	try {
 		const caps = server.server.getClientCapabilities();
@@ -54,7 +63,7 @@ async function resolveToolWorkspace(
 			}
 		}
 	} catch {
-		/* roots unsupported or timed out: fall back to cwd */
+		/* roots unsupported or timed out: fall back to the home directory */
 	}
 	return resolveWorkspace({ roots });
 }
@@ -81,12 +90,13 @@ export function registerTools(server: McpServer): void {
 					.optional()
 					.describe("Max entries (default 50)"),
 				harness: HARNESS_ARG,
+				workspace: WORKSPACE_ARG,
 			},
 			annotations: { readOnlyHint: true, idempotentHint: true },
 		},
 		async (args) => {
 			try {
-				const ws = await resolveToolWorkspace(server);
+				const ws = await resolveToolWorkspace(server, args.workspace);
 				const items = listMemories(ws.canonical, args.limit ?? 50);
 				if (args.scope === "all") {
 					const others = knownWorkspaces()
@@ -117,12 +127,13 @@ export function registerTools(server: McpServer): void {
 					.array(z.string())
 					.describe('File names, e.g. ["qa-deploy-notes.md"]'),
 				harness: HARNESS_ARG,
+				workspace: WORKSPACE_ARG,
 			},
 			annotations: { readOnlyHint: true, idempotentHint: true },
 		},
 		async (args) => {
 			try {
-				const ws = await resolveToolWorkspace(server);
+				const ws = await resolveToolWorkspace(server, args.workspace);
 				const docs = readMemories(ws.canonical, args.names);
 				return ok(JSON.stringify(docs));
 			} catch (err) {
@@ -157,12 +168,13 @@ export function registerTools(server: McpServer): void {
 					.optional()
 					.describe("Optimistic concurrency token from memory_read"),
 				harness: HARNESS_ARG,
+				workspace: WORKSPACE_ARG,
 			},
 			annotations: { idempotentHint: false },
 		},
 		async (args) => {
 			try {
-				const ws = await resolveToolWorkspace(server);
+				const ws = await resolveToolWorkspace(server, args.workspace);
 				const doc = writeMemory(ws.canonical, args.name, args.content, {
 					description: args.description,
 					tags: args.tags,
@@ -188,11 +200,12 @@ export function registerTools(server: McpServer): void {
 				new: z.string().describe("Replacement text"),
 				if_version: z.string().optional(),
 				harness: HARNESS_ARG,
+				workspace: WORKSPACE_ARG,
 			},
 		},
 		async (args) => {
 			try {
-				const ws = await resolveToolWorkspace(server);
+				const ws = await resolveToolWorkspace(server, args.workspace);
 				const doc = editMemory(ws.canonical, args.name, args.old, args.new, {
 					if_version: args.if_version,
 					harness: args.harness,
@@ -214,11 +227,12 @@ export function registerTools(server: McpServer): void {
 				old: z.string(),
 				new: z.string(),
 				harness: HARNESS_ARG,
+				workspace: WORKSPACE_ARG,
 			},
 		},
 		async (args) => {
 			try {
-				const ws = await resolveToolWorkspace(server);
+				const ws = await resolveToolWorkspace(server, args.workspace);
 				const r = renameMemory(ws.canonical, args.old, args.new, {
 					harness: args.harness,
 				});
@@ -238,12 +252,13 @@ export function registerTools(server: McpServer): void {
 				name: z.string(),
 				if_version: z.string().optional(),
 				harness: HARNESS_ARG,
+				workspace: WORKSPACE_ARG,
 			},
 			annotations: { destructiveHint: true },
 		},
 		async (args) => {
 			try {
-				const ws = await resolveToolWorkspace(server);
+				const ws = await resolveToolWorkspace(server, args.workspace);
 				const r = deleteMemory(ws.canonical, args.name, {
 					if_version: args.if_version,
 				});
@@ -274,12 +289,13 @@ export function registerTools(server: McpServer): void {
 					.optional()
 					.describe("Max hits (default 5, max 20)"),
 				harness: HARNESS_ARG,
+				workspace: WORKSPACE_ARG,
 			},
 			annotations: { readOnlyHint: true, idempotentHint: true },
 		},
 		async (args) => {
 			try {
-				const ws = await resolveToolWorkspace(server);
+				const ws = await resolveToolWorkspace(server, args.workspace);
 				const hits = searchWorkspaces(args.query, {
 					currentCanonical: ws.canonical,
 					currentKey: ws.key,

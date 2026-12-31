@@ -37,7 +37,7 @@ A single-process stdio MCP server. Each tool call resolves the caller's workspac
 Dependency direction: `index.ts → tools.ts → lib/*`; lib modules never import the MCP SDK or `index.ts`/`tools.ts`.
 
 ## Data flow
-1. **Inbound**: MCP client sends `tools/call` over stdio. Per call, the workspace is resolved as: first usable client root (MCP `roots/list`) → walk up from it to the nearest directory containing `.git` (file or dir) → else the root/cwd itself → else `process.cwd()`. Filesystem roots are refused.
+1. **Inbound**: MCP client sends `tools/call` over stdio. Per call, the workspace is resolved in order: explicit `workspace` tool argument (absolute path or `~`, must be an existing directory) → first usable client root (MCP `roots/list`) → the user's home directory (`os.homedir()`). The chosen path is walked up to the nearest directory containing `.git` (file or dir). Filesystem roots are refused.
 2. **Persistence**: same layout and lock convention as the plugin — `workspaces/<slug>--<hash12>/<name>.md` plus `.workspace.json` reverse lookup. Mutations hold the per-workspace `.lock`, write temp file + atomic rename, cap 4096 bytes, scrub secrets before writing, and check `if_version`. A caller-supplied `harness` on a mutating call is added to the frontmatter `harnesses` list (deduped, capped at 20, oldest dropped).
 3. **Search**: reads every workspace's `.md` files fresh on each call and scores in memory. Hits include `name`, `workspacePath`, `description`, `snippet`, `score` and `harnesses`.
 4. **Outbound**: MCP tool results carry JSON text content mirroring the plugin's output fields, plus `harnesses` where a memory is returned.
@@ -46,16 +46,16 @@ Dependency direction: `index.ts → tools.ts → lib/*`; lib modules never impor
 - **MCP stdio** JSON-RPC via the SDK. Seven tools:
 
 ```
-memory_list   { scope?: "workspace" | "all", limit?, harness? }
-memory_read   { names: string[], harness? }
-memory_write  { name, content, description?, tags?, if_version?, harness? }
-memory_edit   { name, old, new, if_version?, harness? }
-memory_rename { old, new, harness? }
-memory_delete { name, if_version?, harness? }
-memory_search { query, scope?: "all" | "workspace", k?, harness? }
+memory_list   { scope?: "workspace" | "all", limit?, harness?, workspace? }
+memory_read   { names: string[], harness?, workspace? }
+memory_write  { name, content, description?, tags?, if_version?, harness?, workspace? }
+memory_edit   { name, old, new, if_version?, harness?, workspace? }
+memory_rename { old, new, harness?, workspace? }
+memory_delete { name, if_version?, harness?, workspace? }
+memory_search { query, scope?: "all" | "workspace", k?, harness?, workspace? }
 ```
 
-  `harness` is optional on every tool; it is recorded only on mutating calls (write/edit/rename) and ignored on read-only calls.
+  `harness` is optional on every tool; it is recorded only on mutating calls (write/edit/rename) and ignored on read-only calls. `workspace` is optional on every tool: an absolute folder path (leading `~` expands to home) to an existing directory, canonicalized and upgraded to the nearest `.git` ancestor; it overrides client roots and the home default.
 - **Environment**: `OPENCODE_MEMORY_DIR` overrides the shared storage root. No other configuration in v1.
 - **Files**: plugin-compatible storage layout, frontmatter and `.workspace.json` format.
 - **Secret scrubber**: same fixed pattern list as the plugin (AWS, GitHub, Slack, Anthropic, generic `sk-`, private-key blocks).
@@ -111,13 +111,12 @@ Cut from MVP (deliberately): auto-checkpoint, harness filtering, server-level de
 | Server-level default harness | per-call repetition becomes annoying | per-call argument only |
 | HTTP / remote transport | cross-machine sharing is requested | stdio only |
 | Embeddings / hybrid search | workspace exceeds ~200 memories or misses are reported | token overlap |
-| Workspace override argument | roots/cwd resolution fails in a real client | roots → git root → cwd |
 
 ## Risks
 | Risk | Impact | Earliest way to retire it |
 |---|---|---|
 | opencode plugin drops unknown frontmatter keys (e.g. `harnesses`) when it rewrites a file | provenance lost on that file; core memories intact | document limitation; test round-trip; optionally patch plugin later |
-| Client does not expose roots / launches server from unexpected cwd | memories land in wrong workspace | git-root walk + real-client verification in milestone 3 |
+| Client does not expose roots / launches server from unexpected cwd | memories land in wrong workspace | home-directory default + explicit `workspace` argument + git-root walk |
 | Frontmatter parser/format drifts from plugin | one side misreads files | copy plugin parser; fixtures written by the plugin in tests |
 | Concurrent writes from plugin and MCP | lost update | same `.lock` convention and `if_version`; keep writes short |
 | MCP SDK breaking changes | maintenance churn | pin 1.32.x; isolate SDK use to `src/index.ts`/`src/tools.ts` |
@@ -127,3 +126,4 @@ Cut from MVP (deliberately): auto-checkpoint, harness filtering, server-level de
 |---|---|---|---|
 | 2026-12-31 | Initial version accepted | Saumitra Topinkatti | — |
 | 2026-12-31 | CI and automatic release workflow recorded | Saumitra Topinkatti | 0006 |
+| 2026-12-31 | Default workspace to home directory; added explicit workspace argument | Saumitra Topinkatti | 0007 |

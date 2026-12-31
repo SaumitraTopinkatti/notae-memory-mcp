@@ -172,20 +172,55 @@ export function gitRootOf(start: string): string {
 
 export type ResolvedWorkspace = { canonical: string; key: string };
 
+function canonicalForBase(base: string): string {
+	const gitRoot = gitRootOf(base);
+	return canonicalize(usablePath(gitRoot) ?? gitRoot);
+}
+
 /**
- * Resolve the workspace for an MCP tool call: first usable client root,
- * else the given fallback cwd (client roots are usually the project dir).
- * Inside a git repo the nearest `.git` ancestor wins, matching the plugin.
+ * Canonical scope for an explicit workspace argument: absolute path (leading
+ * `~` expands to home), must exist and be a directory, then the same git-root
+ * upgrade and canonicalization as other scopes.
+ */
+export function explicitWorkspaceCanonical(input: string): string {
+	const trimmed = input.trim();
+	if (!trimmed) throw new Error("memory: workspace must not be empty");
+	let expanded = trimmed;
+	if (trimmed === "~") expanded = os.homedir();
+	else if (trimmed.startsWith("~/") || trimmed.startsWith("~\\"))
+		expanded = path.join(os.homedir(), trimmed.slice(2));
+	if (!path.isAbsolute(expanded))
+		throw new Error(
+			`memory: workspace "${input}" must be an absolute path (or start with ~)`,
+		);
+	try {
+		if (!fs.statSync(expanded).isDirectory())
+			throw new Error(`memory: workspace is not a directory: ${expanded}`);
+	} catch (err) {
+		if (err instanceof Error && err.message.startsWith("memory:")) throw err;
+		throw new Error(`memory: workspace not found: ${expanded}`);
+	}
+	return canonicalForBase(expanded);
+}
+
+/**
+ * Resolve the workspace for an MCP tool call: explicit `workspace` argument,
+ * else first usable client root, else the user's home directory. Inside a
+ * git repo the nearest `.git` ancestor wins, matching the plugin.
  */
 export function resolveWorkspace(
-	opts: { roots?: string[]; cwd?: string } = {},
+	opts: { roots?: string[]; workspace?: string } = {},
 ): ResolvedWorkspace {
+	if (opts.workspace !== undefined) {
+		const canonical = explicitWorkspaceCanonical(opts.workspace);
+		const { key } = keyForCanonical(canonical);
+		return { canonical, key };
+	}
 	const roots = (opts.roots ?? [])
 		.map(usablePath)
 		.filter((x): x is string => Boolean(x));
-	const base = roots[0] ?? usablePath(opts.cwd) ?? process.cwd();
-	const gitRoot = gitRootOf(base);
-	const canonical = canonicalize(usablePath(gitRoot) ?? gitRoot);
+	const base = roots[0] ?? os.homedir();
+	const canonical = canonicalForBase(base);
 	const { key } = keyForCanonical(canonical);
 	return { canonical, key };
 }

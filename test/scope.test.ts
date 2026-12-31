@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import test from "node:test";
 import {
 	assertUsableScope,
 	canonicalize,
+	explicitWorkspaceCanonical,
 	gitRootOf,
 	keyForCanonical,
 	knownWorkspaces,
@@ -104,13 +106,62 @@ test("resolveWorkspace uses first usable root and upgrades to the git root", () 
 	}
 });
 
-test("resolveWorkspace falls back to cwd when roots are missing or unusable", () => {
-	const root = tempDir("fallback");
+test("resolveWorkspace defaults to the home directory when roots are missing or unusable", () => {
+	const expected = canonicalize(gitRootOf(os.homedir()));
+	assert.equal(resolveWorkspace().canonical, expected);
+	assert.equal(resolveWorkspace({ roots: ["/"] }).canonical, expected);
+});
+
+test("resolveWorkspace prefers an explicit workspace over roots", () => {
+	const explicit = tempDir("explicit-ws");
+	const root = tempDir("root-ws");
 	try {
-		const ws = resolveWorkspace({ roots: ["/"], cwd: root });
-		assert.equal(ws.canonical, canonicalize(root));
+		const ws = resolveWorkspace({ workspace: explicit, roots: [root] });
+		assert.equal(ws.canonical, canonicalize(explicit));
+		assert.equal(ws.key, keyForCanonical(ws.canonical).key);
+	} finally {
+		cleanup(explicit, root);
+	}
+});
+
+test("explicit workspace accepts ~ and upgrades to the git root", () => {
+	assert.equal(
+		explicitWorkspaceCanonical("~"),
+		canonicalize(gitRootOf(os.homedir())),
+	);
+
+	const root = tempDir("explicit-git");
+	try {
+		fs.mkdirSync(path.join(root, ".git"));
+		const sub = path.join(root, "packages", "app");
+		fs.mkdirSync(sub, { recursive: true });
+		assert.equal(explicitWorkspaceCanonical(sub), canonicalize(root));
 	} finally {
 		cleanup(root);
+	}
+});
+
+test("explicit workspace rejects empty, relative, missing, file and root paths", () => {
+	const dir = tempDir("explicit-bad");
+	try {
+		const file = path.join(dir, "note.txt");
+		fs.writeFileSync(file, "x");
+		assert.throws(
+			() => explicitWorkspaceCanonical("  "),
+			/workspace must not be empty/,
+		);
+		assert.throws(
+			() => explicitWorkspaceCanonical("relative/dir"),
+			/must be an absolute path/,
+		);
+		assert.throws(
+			() => explicitWorkspaceCanonical(path.join(dir, "missing")),
+			/workspace not found/,
+		);
+		assert.throws(() => explicitWorkspaceCanonical(file), /not a directory/);
+		assert.throws(() => explicitWorkspaceCanonical("/"), /refusing scope/);
+	} finally {
+		cleanup(dir);
 	}
 });
 

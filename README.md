@@ -10,7 +10,7 @@ By default the server uses the existing opencode-memory root:
 - else `%LOCALAPPDATA%/opencode-memory` on Windows
 - else `$XDG_DATA_HOME/opencode-memory` (falling back to `~/.local/share/opencode-memory`)
 
-Layout is identical to the plugin: `workspaces/<slug>--<hash12>/<name>.md` plus `.workspace.json` reverse records. The workspace is resolved from the first usable MCP client root, upgraded to the nearest `.git` ancestor when inside a repo, else the server's working directory. Filesystem roots are refused. That means opencode (via the plugin) and any MCP client share one memory pool immediately, with no migration.
+Layout is identical to the plugin: `workspaces/<slug>--<hash12>/<name>.md` plus `.workspace.json` reverse records. The workspace is resolved per tool call in this order: an explicit `workspace` argument (absolute folder path, `~` expands to home), else the first usable MCP client root, else the user's home directory. The chosen path is upgraded to the nearest `.git` ancestor when inside a repo; filesystem roots are refused. That means opencode (via the plugin) and any MCP client share one memory pool immediately, with no migration — and clients that expose no MCP roots (e.g. Watt Terminal) default to the home directory without extra configuration.
 
 Each memory is a kebab-case `.md` file (≤50 chars + `.md`) with frontmatter (`name`, `description`, `tags`, `aliases`, `sessions`, `harnesses`, `updated`) and a compact bullet body capped at 4096 bytes. Writes are atomic under a per-workspace `.lock`; `if_version` enables optimistic concurrency; a fixed secret-pattern scrubber refuses obvious keys/tokens.
 
@@ -18,15 +18,17 @@ Each memory is a kebab-case `.md` file (≤50 chars + `.md`) with frontmatter (`
 
 | Tool | Arguments | Notes |
 |---|---|---|
-| `memory_list` | `scope?` (`workspace`/`all`), `limit?`, `harness?` | Names + descriptions + tags + `harnesses`; no bodies |
-| `memory_read` | `names: string[]`, `harness?` | Returns content, version token, `harnesses` per file |
-| `memory_write` | `name`, `content`, `description?`, `tags?`, `if_version?`, `harness?` | Create or fully rewrite; records `harness` |
-| `memory_edit` | `name`, `old`, `new`, `if_version?`, `harness?` | Exact string replacement; records `harness` |
-| `memory_rename` | `old`, `new`, `harness?` | Old name becomes an alias; records `harness` |
-| `memory_delete` | `name`, `if_version?`, `harness?` | Deletes the file |
-| `memory_search` | `query`, `scope?` (`all`/`workspace`), `k?`, `harness?` | Token-overlap search across workspaces, current workspace boosted; hits include `harnesses` |
+| `memory_list` | `scope?` (`workspace`/`all`), `limit?`, `harness?`, `workspace?` | Names + descriptions + tags + `harnesses`; no bodies |
+| `memory_read` | `names: string[]`, `harness?`, `workspace?` | Returns content, version token, `harnesses` per file |
+| `memory_write` | `name`, `content`, `description?`, `tags?`, `if_version?`, `harness?`, `workspace?` | Create or fully rewrite; records `harness` |
+| `memory_edit` | `name`, `old`, `new`, `if_version?`, `harness?`, `workspace?` | Exact string replacement; records `harness` |
+| `memory_rename` | `old`, `new`, `harness?`, `workspace?` | Old name becomes an alias; records `harness` |
+| `memory_delete` | `name`, `if_version?`, `harness?`, `workspace?` | Deletes the file |
+| `memory_search` | `query`, `scope?` (`all`/`workspace`), `k?`, `harness?`, `workspace?` | Token-overlap search across workspaces, current workspace boosted; hits include `harnesses` |
 
 `harness` is optional on every tool. Mutating calls add the nickname to the memory's `harnesses` frontmatter list (trimmed, deduped case-insensitively, capped at 20, oldest dropped); read-only calls ignore it. Harness is provenance only — it never filters or partitions memories.
+
+`workspace` is optional on every tool and overrides the client root and home default. It must be an absolute folder path (leading `~` expands to the home directory) to an existing directory; it is canonicalized, upgraded to the nearest `.git` ancestor inside a repo, and rejected with a `memory:` error if empty, relative, missing, not a directory, or a filesystem root.
 
 ## Build
 
@@ -78,6 +80,8 @@ opencode (`opencode.json`):
 ```
 
 If the opencode plugin uses a custom `OPENCODE_MEMORY_DIR`, give the MCP server the same variable in its client config.
+
+Clients without MCP roots (like Watt Terminal) resolve to the home directory by default. To target a project folder, pass `workspace` on the tool call or set the server's working folder to that directory.
 
 ## Development
 

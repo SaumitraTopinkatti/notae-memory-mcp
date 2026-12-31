@@ -59,7 +59,7 @@ Read all rules before work. When a rule is introduced or its scope changes, audi
 
 ## Security (SEC)
 - `SEC-01`: **Every memory name is normalized and validated before any filesystem access; paths never escape the workspace directory.**
-- `SEC-02`: **Filesystem roots and empty scopes are refused as workspaces.**
+- `SEC-02`: **Workspaces are validated before use: filesystem roots and empty scopes are refused; an explicit `workspace` argument must be an absolute path (or `~`) to an existing directory and is canonicalized before use.**
 - `SEC-03`: **Read-only tools (`memory_list`, `memory_read`, `memory_search`) do not create or modify files or directories.**
 
 ## Documentation (DOC)
@@ -67,7 +67,7 @@ Read all rules before work. When a rule is introduced or its scope changes, audi
 - `DOC-02`: **Behavior or format changes update README and docs through the governed-document process; significant decisions get an ADR.**
 
 ## MCP surface (MCP)
-- `MCP-01`: **Tool names and input field names match the opencode-memory plugin (`memory_*`); additive fields such as `harness` stay optional.**
+- `MCP-01`: **Tool names and input field names match the opencode-memory plugin (`memory_*`); additive fields such as `harness` or `workspace` stay optional.**
 - `MCP-02`: **Tool outputs are machine-parseable JSON consistent with the plugin's shapes; additive fields such as `harnesses` are allowed.**
 - `MCP-03`: **Mutations are reported successful only after the atomic write/rename completes; `if_version` conflicts are surfaced to the caller.**
 
